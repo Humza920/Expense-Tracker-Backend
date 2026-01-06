@@ -7,7 +7,7 @@ const {uploadToCloudinary} = require("../config/cloudinary")
 exports.register = async (req, res) => {
   const { fullName, emailAddress, password, } = req.body;
   const file = req.file
-  console.log(file);
+
   
 
   try {

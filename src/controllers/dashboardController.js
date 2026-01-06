@@ -1,68 +1,115 @@
 const Expense = require("../models/Expense");
 const Income = require("../models/Income");
-const { Types } = require("mongoose");
 
 exports.getDashboardData = async (req, res) => {
     try {
         const userId = req.user?._id;
+        const now = new Date();
+        const startOfCurrentMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
-        if (!userId) {
-            return res.status(401).json({
-                success: false,
-                message: "Unauthorized access. User not found in request",
-            });
-        }
+        // Current Month Income Transactions
+        const incomeTransactions = await Income.find({
+            userId: userId,
+            createdAt: { $gte: startOfCurrentMonth }
+        }).sort({ createdAt: -1 });
 
-        if (!Types.ObjectId.isValid(userId)) {
-            return res.status(400).json({ success: false, message: "Invalid user ID" });
-        }
+        // Current Month Expense Transactions
+        const expenseTransactions = await Expense.find({
+            userId: userId,
+            createdAt: { $gte: startOfCurrentMonth }
+        }).sort({ createdAt: -1 });
 
-        const userObjectId = new Types.ObjectId(String(userId));
+        // Total Income & Total Expense
+        const totalIncome = incomeTransactions.reduce((sum, txn) => sum + txn.amount, 0);
+        const totalExpense = expenseTransactions.reduce((sum, txn) => sum + txn.amount, 0);
 
-        // Total Income
-        const totalIncomeData = await Income.aggregate([
-            { $match: { userId: userObjectId } },
-            { $group: { _id: null, totalIncome: { $sum: "$amount" } } }
-        ]);
-
-        const totalIncome = totalIncomeData[0]?.totalIncome || 0;
-
-        // Total Expense
-        const totalExpenseData = await Expense.aggregate([
-            { $match: { userId: userObjectId } },
-            { $group: { _id: null, totalExpense: { $sum: "$amount" } } }
-        ]);
-
-        const totalExpense = totalExpenseData[0]?.totalExpense || 0;
-
-        // Last 30 days date
-        const past30Days = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-
-        // Last 30 days Income Transactions
-        const last30DaysIncomeTransactions = await Income.find({
-            userId: userObjectId,
-            date: { $gte: past30Days }
-        }).sort({ date: -1 })
-
-        // Last 30 days Expense Transactions
-        const last30DaysExpenseTransactions = await Expense.find({
-            userId: userObjectId,
-            date: { $gte: past30Days }
-        }).sort({ date: -1 })
-
-        // Response
         res.json({
             success: true,
             data: {
                 totalIncome,
                 totalExpense,
                 balance: totalIncome - totalExpense,
-                last30DaysIncomeTransactions,
-                last30DaysExpenseTransactions
+                incomeTransactions,
+                expenseTransactions
             }
         });
 
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
+};
+
+
+
+exports.getLastSixMonthsTrend = async (req, res) => {
+  try {
+    const userId = req.user._id;
+
+    const now = new Date();
+    const startDate = new Date();
+    startDate.setMonth(now.getMonth() - 5);
+    startDate.setDate(1);
+
+    const incomeData = await Income.aggregate([
+      {
+        $match: {
+          userId,
+          date: { $gte: startDate }
+        }
+      },
+      {
+        $group: {
+          _id: { month: { $month: "$date" }, year: { $year: "$date" } },
+          totalIncome: { $sum: "$amount" }
+        }
+      }
+    ]);
+
+    const expenseData = await Expense.aggregate([
+      {
+        $match: {
+          userId,
+          date: { $gte: startDate }
+        }
+      },
+      {
+        $group: {
+          _id: { month: { $month: "$date" }, year: { $year: "$date" } },
+          totalExpense: { $sum: "$amount" }
+        }
+      }
+    ]);
+
+    const months = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date();
+      d.setMonth(now.getMonth() - i);
+
+      const month = d.getMonth() + 1;
+      const year = d.getFullYear();
+      const label = d.toLocaleString("default", { month: "short" });
+
+      const income = incomeData.find(
+        i => i._id.month === month && i._id.year === year
+      )?.totalIncome || 0;
+
+      const expense = expenseData.find(
+        e => e._id.month === month && e._id.year === year
+      )?.totalExpense || 0;
+
+      months.push({
+        month: label,
+        income,
+        expense
+      });
+    }
+
+    res.json({
+      success: true,
+      data: months
+    });
+
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
 };

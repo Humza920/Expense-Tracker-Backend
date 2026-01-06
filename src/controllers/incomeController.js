@@ -33,6 +33,7 @@ exports.addIncome = async (req, res) => {
         res.status(500).json({ success: false, message: error.message })
     }
 }
+
 exports.getAllIncome = async (req, res) => {
     try {
         const userId = req.user?._id;
@@ -40,19 +41,41 @@ exports.getAllIncome = async (req, res) => {
         if (!userId) {
             return res.status(401).json({
                 success: false,
-                message: "Unauthorized access. User not found in request.",
+                message: "Unauthorized",
             });
         }
-        const getincomes = await Income.find({ userId: userId }).sort({ date: -1 })
 
+        const { month, year } = req.query;
 
-        res.json(getincomes);
+        let filter = {
+            userId: userId, // 🔒 sirf logged-in user ke income
+        };
+
+        if (month && year) {
+            const startDate = new Date(year, month - 1, 1);
+            const endDate = new Date(year, month, 0, 23, 59, 59);
+
+            filter.date = {
+                $gte: startDate,
+                $lte: endDate,
+            };
+        }
+
+        const incomes = await Income.find(filter).sort({ date: -1 });
+
+        res.status(200).json({
+            success: true,
+            data: incomes,
+        });
 
     } catch (error) {
-        res.status(500).json({ message: error.message });
-
+        res.status(500).json({
+            success: false,
+            message: error.message,
+        });
     }
-}
+};
+
 exports.deleteIncome = async (req, res) => {
     try {
         const deletedIncome = await Income.findByIdAndDelete(req.params.id)
